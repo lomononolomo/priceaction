@@ -23,61 +23,70 @@ function identify_fvgs(df::DataFrame)::Vector{Types.FVG}
     # Sort by Open Time
     df_sorted = sort(df, Symbol("Open Time"))
     n = nrow(df_sorted)
+    if n < 5
+        return fvgs
+    end
 
-    for i in 3:n-2
-        two_bars_ago = df_sorted[i-2, :]
-        previous_row = df_sorted[i-1, :]
-        current_row = df_sorted[i, :]
+    open_times = df_sorted[!, Symbol("Open Time")]
+    highs = df_sorted[!, :High]
+    lows = df_sorted[!, :Low]
+    volumes = df_sorted[!, :Volume]
+
+    @inbounds for i in 3:n-2
+        two_bars_ago_high = highs[i-2]
+        two_bars_ago_low = lows[i-2]
+        current_low = lows[i]
+        current_high = highs[i]
 
         # Bullish FVG: Current low > high two bars ago
-        if current_row[:Low] > two_bars_ago[:High]
-            width = current_row[:Low] - two_bars_ago[:High]
+        if current_low > two_bars_ago_high
+            width = current_low - two_bars_ago_high
             mitigated = false
             days_to_mitigation = 0
 
             for j in (i+1):n
                 days_to_mitigation += 1
-                if df_sorted[j, :Low] <= two_bars_ago[:High]
+                if lows[j] <= two_bars_ago_high
                     mitigated = true
                     break
                 end
             end
 
             push!(fvgs, Types.FVG(
-                two_bars_ago[Symbol("Open Time")],
-                current_row[Symbol("Open Time")],
-                two_bars_ago[:High],
-                current_row[:Low],
+                open_times[i-2],
+                open_times[i],
+                two_bars_ago_high,
+                current_low,
                 :bullish,
-                i > 1 ? df_sorted[i-1, :Volume] : 0.0,
-                i < n ? df_sorted[i+1, :Volume] : 0.0,
+                i > 1 ? volumes[i-1] : 0.0,
+                i < n ? volumes[i+1] : 0.0,
                 width,
                 mitigated,
                 mitigated ? days_to_mitigation : nothing
             ))
 
         # Bearish FVG: Current high < low two bars ago
-        elseif current_row[:High] < two_bars_ago[:Low]
-            width = two_bars_ago[:Low] - current_row[:High]
+        elseif current_high < two_bars_ago_low
+            width = two_bars_ago_low - current_high
             mitigated = false
             days_to_mitigation = 0
 
             for j in (i+1):n
                 days_to_mitigation += 1
-                if df_sorted[j, :High] >= two_bars_ago[:Low]
+                if highs[j] >= two_bars_ago_low
                     mitigated = true
                     break
                 end
             end
 
             push!(fvgs, Types.FVG(
-                two_bars_ago[Symbol("Open Time")],
-                current_row[Symbol("Open Time")],
-                two_bars_ago[:Low],
-                current_row[:High],
+                open_times[i-2],
+                open_times[i],
+                two_bars_ago_low,
+                current_high,
                 :bearish,
-                i > 1 ? df_sorted[i-1, :Volume] : 0.0,
-                i < n ? df_sorted[i+1, :Volume] : 0.0,
+                i > 1 ? volumes[i-1] : 0.0,
+                i < n ? volumes[i+1] : 0.0,
                 width,
                 mitigated,
                 mitigated ? days_to_mitigation : nothing

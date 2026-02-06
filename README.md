@@ -48,6 +48,14 @@ julia dashboard.jl
 
 Opens an interactive chart in your browser with all tools visualized.
 
+### Realtime Dashboard + Signal Panel
+
+```bash
+julia dashboard.jl BTCUSDT 15m all realtime 30 0
+```
+
+Refreshes chart and prints realtime signal panel every 30s (`0` = infinite loop).
+
 ### Command Line Analysis
 
 ```bash
@@ -56,14 +64,26 @@ julia start.jl
 
 Prints analysis summary to terminal.
 
+### Backtest CLI
+
+```bash
+julia backtest.jl BTCUSDT 15m 0.01
+```
+
+Runs signal-driven backtest (AMDX by default) and prints trade metrics.
+
 ### Custom Symbol/Timeframe
 
 ```bash
-julia dashboard.jl ETHUSDT 1h
+julia dashboard.jl ETHUSDT 1h all static
+julia dashboard.jl ETHUSDT 1h structure realtime 15 10
 julia start.jl SOLUSDT 4h
+julia backtest.jl BTCUSDT 15m 0.01
 ```
 
 **Supported timeframes:** `1m`, `5m`, `15m`, `1h`, `4h`, `1d`, `1w`
+
+**Dashboard presets:** `all`, `structure`, `liquidity`
 
 ---
 
@@ -82,6 +102,25 @@ results = analyze_price_action(df)
 println("FVGs found: ", length(results[:fvg]))
 println("Order Blocks: ", length(results[:ob]))
 println("POC: ", results[:amt].poc)
+
+
+# Typed result API
+typed = analyze_price_action(df; as_dict=false)
+println("FVGs found (typed): ", length(typed.fvg))
+
+# Run explicit pipeline
+pipeline_result = run_analysis_pipeline(df)
+add_volume_profile!(pipeline_result, df)
+
+# Backtest from typed result
+typed = run_analysis_pipeline(df; tools=[:amdx])
+bt = run_backtest_from_result(df, typed)
+println("Trades: ", length(bt.trades))
+println("Return %: ", round(bt.metrics[:return_pct], digits=2))
+
+# Realtime terminal signal stream (2 updates)
+cfg = Types.RealtimeConfig(refresh_seconds=1, iterations=2, tools=[:amdx, :ifvg])
+stream_realtime_signals_ui("BTCUSDT", "15m"; realtime_config=cfg)
 
 # Or run specific tools
 results = analyze_price_action(df, tools=[:fvg, :ob, :amt])
@@ -134,11 +173,14 @@ println("POC: $(va.poc), VAH: $(va.vah), VAL: $(va.val)")
 julia/
 ├── dashboard.jl          # Interactive chart launcher
 ├── start.jl              # CLI analysis script
+├── backtest.jl           # CLI backtesting script
 ├── src/
 │   ├── PriceAction.jl    # Main module
 │   ├── types.jl          # Data structures
 │   ├── data_loader.jl    # Binance API & pickle loader
 │   ├── dashboard.jl      # PlotlyJS visualization
+│   ├── backtest.jl       # Signal backtesting engine
+│   ├── realtime.jl       # Realtime polling + signal panel
 │   └── tools/
 │       ├── fvg.jl        # Fair Value Gaps
 │       ├── ifvg.jl       # Inverted FVGs
@@ -166,6 +208,7 @@ Default settings:
 - **IFVG invalidation:** Close-based (not wick)
 - **IFVG max wait:** 20 bars
 - **IFVG display:** 5 bars after formation
+- **DataLoader retries:** 3 (exponential backoff)
 
 ---
 

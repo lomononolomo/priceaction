@@ -6,6 +6,7 @@ module Dashboard
 using PlotlyJS
 using DataFrames
 using Dates
+using ..Types
 
 export create_full_dashboard, create_volume_profile_chart
 
@@ -397,76 +398,129 @@ function create_vp_trace(vp_result, df)
     return traces
 end
 
+
+function _normalize_results(results)
+    if results isa Dict
+        return results
+    elseif results isa Types.AnalysisResult
+        return Dict{Symbol, Any}(
+            :swings => results.swings,
+            :fvg => results.fvg,
+            :ifvg => results.ifvg,
+            :bos => results.bos,
+            :ob => results.ob,
+            :bb => results.bb,
+            :qm => results.qm,
+            :raids => results.raids,
+            :sweeps => results.sweeps,
+            :amt => results.amt,
+            :amdx_phases => results.amdx_phases,
+            :amdx_signals => results.amdx_signals,
+            :kl => results.kl,
+            :vp => results.vp
+        )
+    end
+
+    error("Unsupported results type: $(typeof(results))")
+end
+
+function _apply_visibility_preset!(traces::Vector{GenericTrace}, preset::Symbol)
+    if preset == :all
+        return
+    end
+
+    for tr in traces
+        tr_name = haskey(tr, :name) ? String(tr[:name]) : ""
+
+        if preset == :structure
+            if occursin("OHLC", tr_name) || occursin("Swing", tr_name) || occursin("OB", tr_name) || occursin("FVG", tr_name) || occursin("IFVG", tr_name) || occursin("Breaker", tr_name)
+                tr[:visible] = true
+            else
+                tr[:visible] = "legendonly"
+            end
+        elseif preset == :liquidity
+            if occursin("OHLC", tr_name) || occursin("Liquidity", tr_name) || occursin("Key Level", tr_name) || occursin("POC", tr_name) || occursin("VAH", tr_name) || occursin("VAL", tr_name)
+                tr[:visible] = true
+            else
+                tr[:visible] = "legendonly"
+            end
+        end
+    end
+end
+
 """
-    create_full_dashboard(df, results; title="Price Action") -> Plot
+    create_full_dashboard(df, results; title="Price Action", preset=:all) -> Plot
 
 Create complete interactive dashboard with ALL tools and legend-based switching.
 """
-function create_full_dashboard(df, results; title::String="Price Action Analysis")
+function create_full_dashboard(df, results; title::String="Price Action Analysis", preset::Symbol=:all)
+    results_dict = _normalize_results(results)
     traces = GenericTrace[]
 
     # 1. Candlesticks (always visible)
     push!(traces, create_candles(df))
 
     # 2. Swing Points
-    if haskey(results, :swings) && !isempty(results[:swings])
-        append!(traces, create_swing_traces(results[:swings]))
+    if haskey(results_dict, :swings) && !isempty(results_dict[:swings])
+        append!(traces, create_swing_traces(results_dict[:swings]))
     end
 
     # 3. FVG
-    if haskey(results, :fvg) && !isempty(results[:fvg])
-        append!(traces, create_fvg_traces(results[:fvg]))
+    if haskey(results_dict, :fvg) && !isempty(results_dict[:fvg])
+        append!(traces, create_fvg_traces(results_dict[:fvg]))
     end
 
     # 4. IFVG
-    if haskey(results, :ifvg) && !isempty(results[:ifvg])
-        append!(traces, create_ifvg_traces(results[:ifvg]))
+    if haskey(results_dict, :ifvg) && !isempty(results_dict[:ifvg])
+        append!(traces, create_ifvg_traces(results_dict[:ifvg]))
     end
 
     # 5. Order Blocks
-    if haskey(results, :ob) && !isempty(results[:ob])
-        append!(traces, create_ob_traces(results[:ob]))
+    if haskey(results_dict, :ob) && !isempty(results_dict[:ob])
+        append!(traces, create_ob_traces(results_dict[:ob]))
     end
 
     # 6. Breaker Blocks
-    if haskey(results, :bb) && !isempty(results[:bb])
-        append!(traces, create_bb_traces(results[:bb]))
+    if haskey(results_dict, :bb) && !isempty(results_dict[:bb])
+        append!(traces, create_bb_traces(results_dict[:bb]))
     end
 
     # 7. Liquidity Raids
-    if haskey(results, :raids) && !isempty(results[:raids])
-        append!(traces, create_raid_traces(results[:raids]))
+    if haskey(results_dict, :raids) && !isempty(results_dict[:raids])
+        append!(traces, create_raid_traces(results_dict[:raids]))
     end
 
     # 8. Liquidity Sweeps
-    if haskey(results, :sweeps) && !isempty(results[:sweeps])
-        append!(traces, create_sweep_traces(results[:sweeps]))
+    if haskey(results_dict, :sweeps) && !isempty(results_dict[:sweeps])
+        append!(traces, create_sweep_traces(results_dict[:sweeps]))
     end
 
     # 9. Quasimodo
-    if haskey(results, :qm) && !isempty(results[:qm])
-        append!(traces, create_qm_traces(results[:qm]))
+    if haskey(results_dict, :qm) && !isempty(results_dict[:qm])
+        append!(traces, create_qm_traces(results_dict[:qm]))
     end
 
     # 10. AMT (Value Area)
-    if haskey(results, :amt)
-        append!(traces, create_amt_traces(results[:amt], df))
+    if haskey(results_dict, :amt) && !isnothing(results_dict[:amt])
+        append!(traces, create_amt_traces(results_dict[:amt], df))
     end
 
     # 11. Key Levels
-    if haskey(results, :kl) && !isempty(results[:kl])
-        append!(traces, create_kl_traces(results[:kl], df))
+    if haskey(results_dict, :kl) && !isempty(results_dict[:kl])
+        append!(traces, create_kl_traces(results_dict[:kl], df))
     end
 
     # 12. AMDX Signals
-    if haskey(results, :amdx_signals) && !isempty(results[:amdx_signals])
-        append!(traces, create_amdx_traces(results[:amdx_signals]))
+    if haskey(results_dict, :amdx_signals) && !isempty(results_dict[:amdx_signals])
+        append!(traces, create_amdx_traces(results_dict[:amdx_signals]))
     end
 
     # 13. Volume Profile
-    if haskey(results, :vp)
-        append!(traces, create_vp_trace(results[:vp], df))
+    if haskey(results_dict, :vp) && !isnothing(results_dict[:vp])
+        append!(traces, create_vp_trace(results_dict[:vp], df))
     end
+
+    _apply_visibility_preset!(traces, preset)
 
     layout = Layout(
         xaxis=attr(

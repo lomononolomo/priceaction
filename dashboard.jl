@@ -3,100 +3,88 @@
 PriceAction.jl - Interactive Dashboard
 
 Usage:
-    julia dashboard.jl [symbol] [interval]
+    julia dashboard.jl [symbol] [interval] [preset] [mode] [refresh_seconds] [iterations]
 
 Example:
-    julia dashboard.jl BTCUSDT 1h
-    julia dashboard.jl ETHUSDT 4h
-
-Tools available (click legend to toggle):
-    - Swing Points (highs/lows)
-    - FVG (Fair Value Gaps)
-    - IFVG (Inverted FVGs)
-    - Order Blocks
-    - Breaker Blocks
-    - Liquidity Raids
-    - Liquidity Sweeps
-    - Quasimodo Patterns
-    - AMT (POC/VAH/VAL)
-    - AMDX Signals
-    - Volume Profile
+    julia dashboard.jl BTCUSDT 1h all static
+    julia dashboard.jl ETHUSDT 15m liquidity realtime 30 20
 """
 
 using Pkg
 Pkg.activate(@__DIR__)
 
 using PriceAction
-using PriceAction.VP
 using DataFrames
-using Dates
 using PlotlyJS
+using Dates
 
-function run_dashboard()
-    # Parse arguments
-    symbol = length(ARGS) >= 1 ? ARGS[1] : "BTCUSDT"
-    interval = length(ARGS) >= 2 ? ARGS[2] : "15m"
+function build_demo_df(interval::String="15m"; limit::Int=1000, seed_price::Float64=43000.0)
+    step = if interval == "1m"
+        Minute(1)
+    elseif interval == "5m"
+        Minute(5)
+    elseif interval == "15m"
+        Minute(15)
+    elseif interval == "1h"
+        Hour(1)
+    elseif interval == "4h"
+        Hour(4)
+    else
+        Minute(15)
+    end
 
-    println()
-    println("╔══════════════════════════════════════════════════════════╗")
-    println("║       PriceAction.jl - Interactive Dashboard             ║")
-    println("╠══════════════════════════════════════════════════════════╣")
-    println("║  Symbol: $(rpad(symbol, 10)) │  Interval: $(rpad(interval, 10))         ║")
-    println("╚══════════════════════════════════════════════════════════╝")
-    println()
+    start_time = now(UTC) - step * (limit - 1)
+    times = [start_time + step * i for i in 0:(limit - 1)]
 
-    # Fetch data (latest 1000 candles)
+    prices = Float64[]
+    price = seed_price
+    for i in 1:limit
+        drift = 0.02 * sin(i / 12)
+        noise = 0.05 * sin(i / 3)
+        price = max(100.0, price * (1 + (drift + noise) / 100))
+        push!(prices, price)
+    end
+
+    opens = [i == 1 ? prices[1] : prices[i-1] for i in 1:limit]
+    closes = prices
+    highs = [max(opens[i], closes[i]) * 1.002 for i in 1:limit]
+    lows = [min(opens[i], closes[i]) * 0.998 for i in 1:limit]
+    volumes = [1000.0 + 300.0 * abs(sin(i / 7)) for i in 1:limit]
+
+    return DataFrame(Dict(
+        Symbol("Open Time") => times,
+        :Open => opens,
+        :High => highs,
+        :Low => lows,
+        :Close => closes,
+        :Volume => volumes
+    ))
+end
+
+function render_once(symbol::String, interval::String, preset::Symbol)
     println("📊 Fetching data from Binance...")
     df = fetch_binance_data(symbol, interval; limit=1000)
     println("   ✓ Loaded $(nrow(df)) candles")
-    println()
 
-    # Run full analysis
     println("🔍 Running price action analysis...")
-    results = analyze_price_action(df)
+    typed_result = run_analysis_pipeline(df)
+    add_volume_profile!(typed_result, df)
 
-    # Add Volume Profile separately (not in default analyze_price_action)
-    println("   Computing Volume Profile...")
-    results[:vp] = VP.identify_volume_profile_single_prints(df)
-
-    # Print summary
-    println()
-    println("┌─────────────────────────────────────────┐")
-    println("│            Analysis Summary             │")
-    println("├─────────────────────────────────────────┤")
-    println("│  Swing Points:    $(lpad(length(results[:swings]), 5))                │")
-    println("│  FVGs:            $(lpad(length(results[:fvg]), 5))                │")
-    println("│  IFVGs:           $(lpad(length(results[:ifvg]), 5))                │")
-    println("│  Order Blocks:    $(lpad(length(results[:ob]), 5))                │")
-    println("│  Breaker Blocks:  $(lpad(length(results[:bb]), 5))                │")
-    println("│  Liquidity Raids: $(lpad(length(results[:raids]), 5))                │")
-    println("│  Liquidity Sweeps:$(lpad(length(results[:sweeps]), 5))                │")
-    println("│  Quasimodo:       $(lpad(length(results[:qm]), 5))                │")
-    println("│  AMDX Signals:    $(lpad(length(results[:amdx_signals]), 5))                │")
-    println("├─────────────────────────────────────────┤")
-    va = results[:amt]
-    println("│  POC: $(lpad(round(va.poc, digits=2), 10))                    │")
-    println("│  VAH: $(lpad(round(va.vah, digits=2), 10))                    │")
-    println("│  VAL: $(lpad(round(va.val, digits=2), 10))                    │")
-    println("└─────────────────────────────────────────┘")
-    println()
-
-    # Create full dashboard
-    println("📈 Creating interactive chart with ALL tools...")
-
+    println("📈 Creating interactive chart...")
     chart = Dashboard.create_full_dashboard(
-        df, results,
-        title="$symbol ($interval) - Price Action Dashboard"
+        df,
+        typed_result,
+        title="$symbol ($interval) - Price Action Dashboard",
+        preset=preset
     )
 
-    # Save to HTML
     html_path = joinpath(@__DIR__, "chart.html")
-    println()
-    println("💾 Saving to: $html_path")
     savefig(chart, html_path)
+    println("💾 Saved: $html_path")
 
-    # Open in browser
-    println("🌐 Opening in browser...")
+    snapshot = Realtime.build_snapshot(df, typed_result, symbol, interval)
+    println(Realtime.render_signal_panel(snapshot))
+
     if Sys.isapple()
         run(`open $html_path`)
     elseif Sys.islinux()
@@ -105,27 +93,65 @@ function run_dashboard()
         run(`cmd /c start $html_path`)
     end
 
-    println()
-    println("╔══════════════════════════════════════════════════════════╗")
-    println("║  ✅ Dashboard ready!                                     ║")
-    println("╠══════════════════════════════════════════════════════════╣")
-    println("║  Click on legend items to show/hide tools:               ║")
-    println("║    • Swing High/Low  • FVG          • IFVG               ║")
-    println("║    • OB bullish/bear • Breaker      • Raids/Sweeps       ║")
-    println("║    • Quasimodo       • POC/VAH/VAL  • AMDX signals       ║")
-    println("║    • Volume Profile  • Key Levels                        ║")
-    println("╠══════════════════════════════════════════════════════════╣")
-    println("║  Controls:                                               ║")
-    println("║    • Zoom: scroll or drag-select                         ║")
-    println("║    • Pan:  shift + drag                                  ║")
-    println("║    • Reset: double-click                                 ║")
-    println("╚══════════════════════════════════════════════════════════╝")
-    println()
-
-    return (df=df, results=results, chart=chart)
+    return (df=df, results=typed_result, chart=chart)
 end
 
-# Run
+function render_realtime(symbol::String, interval::String, preset::Symbol, refresh_seconds::Int, iterations::Int)
+    println("🔄 Realtime mode enabled: refresh=$(refresh_seconds)s iterations=$(iterations == 0 ? "∞" : string(iterations))")
+
+    cfg = Types.RealtimeConfig(
+        lookback_bars=1000,
+        refresh_seconds=refresh_seconds,
+        iterations=iterations,
+        tools=[:all]
+    )
+
+    Realtime.stream_realtime_signals(
+        symbol,
+        interval;
+        config=cfg,
+        fallback_fn=(symbol, interval, err, iter, lookback_bars) -> begin
+            println("⚠️ Binance fetch failed on iteration $iter: $(typeof(err))")
+            println("   Falling back to demo data for UI continuity.")
+            build_demo_df(interval; limit=lookback_bars)
+        end,
+        callback=(snapshot, result, df) -> begin
+            add_volume_profile!(result, df)
+            chart = Dashboard.create_full_dashboard(
+                df,
+                result,
+                title="$symbol ($interval) - Realtime Dashboard",
+                preset=preset
+            )
+            html_path = joinpath(@__DIR__, "chart.html")
+            savefig(chart, html_path)
+
+            println("\n=== Refresh @ $(snapshot.timestamp) ===")
+            println(Realtime.render_signal_panel(snapshot))
+            println("Updated chart: $html_path")
+        end
+    )
+
+    return nothing
+end
+
+function run_dashboard()
+    symbol = length(ARGS) >= 1 ? ARGS[1] : "BTCUSDT"
+    interval = length(ARGS) >= 2 ? ARGS[2] : "15m"
+    preset = length(ARGS) >= 3 ? Symbol(ARGS[3]) : :all
+    mode = length(ARGS) >= 4 ? lowercase(ARGS[4]) : "static"
+    refresh_seconds = length(ARGS) >= 5 ? parse(Int, ARGS[5]) : 30
+    iterations = length(ARGS) >= 6 ? parse(Int, ARGS[6]) : 0
+
+    println("PriceAction Dashboard | symbol=$symbol interval=$interval preset=$preset mode=$mode")
+
+    if mode == "realtime"
+        return render_realtime(symbol, interval, preset, refresh_seconds, iterations)
+    end
+
+    return render_once(symbol, interval, preset)
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
     run_dashboard()
 end

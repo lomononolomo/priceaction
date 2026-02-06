@@ -14,7 +14,6 @@ using Pkg
 Pkg.activate(@__DIR__)
 
 using PriceAction
-using Dates
 using DataFrames
 
 function main()
@@ -34,63 +33,64 @@ function main()
     println("Loaded $(nrow(df)) candles")
     println()
 
-    # Run analysis
-    println("Running price action analysis...")
-    results = analyze_price_action(df)
+    # Run analysis pipeline
+    println("Running price action analysis pipeline...")
+    typed_result = run_analysis_pipeline(df)
 
     # Print summary
     println("\n" * "=" ^ 50)
     println("ANALYSIS RESULTS")
     println("=" ^ 50)
 
-    println("\nSwing Points: $(length(results[:swings]))")
-    println("  - Highs: $(count(s -> s.type == :high, results[:swings]))")
-    println("  - Lows: $(count(s -> s.type == :low, results[:swings]))")
+    println("\nSwing Points: $(length(typed_result.swings))")
+    println("  - Highs: $(count(s -> s.type == :high, typed_result.swings))")
+    println("  - Lows: $(count(s -> s.type == :low, typed_result.swings))")
 
-    println("\nFair Value Gaps: $(length(results[:fvg]))")
-    if length(results[:fvg]) > 0
-        bullish = count(f -> f.type == :bullish, results[:fvg])
-        bearish = count(f -> f.type == :bearish, results[:fvg])
+    println("\nFair Value Gaps: $(length(typed_result.fvg))")
+    if !isempty(typed_result.fvg)
+        bullish = count(f -> f.type == :bullish, typed_result.fvg)
+        bearish = count(f -> f.type == :bearish, typed_result.fvg)
         println("  - Bullish: $bullish")
         println("  - Bearish: $bearish")
     end
 
-    println("\nInverted FVGs: $(length(results[:ifvg]))")
-    if length(results[:ifvg]) > 0
-        bullish = count(f -> f.type == :bullish, results[:ifvg])
-        bearish = count(f -> f.type == :bearish, results[:ifvg])
+    println("\nInverted FVGs: $(length(typed_result.ifvg))")
+    if !isempty(typed_result.ifvg)
+        bullish = count(f -> f.type == :bullish, typed_result.ifvg)
+        bearish = count(f -> f.type == :bearish, typed_result.ifvg)
         println("  - Bullish: $bullish")
         println("  - Bearish: $bearish")
     end
 
-    println("\nOrder Blocks: $(length(results[:ob]))")
-    if length(results[:ob]) > 0
-        bullish = count(o -> o.type == :bullish, results[:ob])
-        bearish = count(o -> o.type == :bearish, results[:ob])
+    println("\nOrder Blocks: $(length(typed_result.ob))")
+    if !isempty(typed_result.ob)
+        bullish = count(o -> o.type == :bullish, typed_result.ob)
+        bearish = count(o -> o.type == :bearish, typed_result.ob)
         println("  - Bullish: $bullish")
         println("  - Bearish: $bearish")
     end
 
-    println("\nBreaker Blocks: $(length(results[:bb]))")
-
-    println("\nQuasimodo Patterns: $(length(results[:qm]))")
+    println("\nBreaker Blocks: $(length(typed_result.bb))")
+    println("\nQuasimodo Patterns: $(length(typed_result.qm))")
 
     println("\nLiquidity Events:")
-    println("  - Raids: $(length(results[:raids]))")
-    println("  - Sweeps: $(length(results[:sweeps]))")
+    println("  - Raids: $(length(typed_result.raids))")
+    println("  - Sweeps: $(length(typed_result.sweeps))")
 
-    println("\nValue Area (AMT):")
-    va = results[:amt]
-    println("  - POC: $(round(va.poc, digits=2))")
-    println("  - VAH: $(round(va.vah, digits=2))")
-    println("  - VAL: $(round(va.val, digits=2))")
+    if !isnothing(typed_result.amt)
+        va = typed_result.amt
+        println("\nValue Area (AMT):")
+        println("  - POC: $(round(va.poc, digits=2))")
+        println("  - VAH: $(round(va.vah, digits=2))")
+        println("  - VAL: $(round(va.val, digits=2))")
+    end
 
-    println("\nAMDX Signals: $(length(results[:amdx_signals]))")
+    println("\nAMDX Signals: $(length(typed_result.amdx_signals))")
 
     println("\n" * "=" ^ 50)
     println("Analysis complete!")
 
-    return results
+    return typed_result
 end
 
 # Run if called directly

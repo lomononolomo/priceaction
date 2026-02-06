@@ -10,97 +10,94 @@ using ..Types
 export identify_ifvgs
 
 """
-    identify_ifvgs(df::DataFrame) -> Vector{Types.IFVG}
+    identify_ifvgs(df::DataFrame; settings::Types.IFVGSettings=Types.IFVGSettings()) -> Vector{Types.IFVG}
 
 Identify Inverted Fair Value Gaps in price action.
 - Bearish IFVG: A bullish FVG that gets invalidated (price returns below)
 - Bullish IFVG: A bearish FVG that gets invalidated (price returns above)
 """
-function identify_ifvgs(df::DataFrame)::Vector{Types.IFVG}
+function identify_ifvgs(df::DataFrame; settings::Types.IFVGSettings=Types.IFVGSettings())::Vector{Types.IFVG}
     ifvgs = Types.IFVG[]
 
     df_sorted = sort(df, Symbol("Open Time"))
     n = nrow(df_sorted)
+    if n < 5
+        return ifvgs
+    end
 
-    for i in 3:n-2
-        two_bars_ago = df_sorted[i-2, :]
-        previous_row = df_sorted[i-1, :]
-        current_row = df_sorted[i, :]
+    open_times = df_sorted[!, Symbol("Open Time")]
+    highs = df_sorted[!, :High]
+    lows = df_sorted[!, :Low]
+    closes = df_sorted[!, :Close]
+    volumes = df_sorted[!, :Volume]
 
+    @inbounds for i in 3:n-2
         # Bullish FVG invalidation -> Bearish IFVG
-        if current_row[:Low] > two_bars_ago[:High]
-            start_price = two_bars_ago[:High]
-            end_price = current_row[:Low]
+        if lows[i] > highs[i-2]
+            start_price = highs[i-2]
+            end_price = lows[i]
             bars_to_invalidate = 0
             invalidated = false
-            invalidate_time = nothing
             invalidate_idx = 0
 
-            max_bars = min(i + 20, n)  # Wait max 20 bars for invalidation
+            max_bars = min(i + settings.max_wait_bars, n)
             for j in (i+1):max_bars
                 bars_to_invalidate += 1
-                if df_sorted[j, :Close] < start_price
+                if closes[j] < start_price
                     invalidated = true
-                    invalidate_time = df_sorted[j, Symbol("Open Time")]
                     invalidate_idx = j
                     break
                 end
             end
 
             if invalidated
-                # Display for 5 bars after formation
-                display_end_idx = min(invalidate_idx + 5, n)
-                display_end_time = df_sorted[display_end_idx, Symbol("Open Time")]
+                display_end_idx = min(invalidate_idx + settings.display_bars, n)
 
                 push!(ifvgs, Types.IFVG(
-                    two_bars_ago[Symbol("Open Time")],
-                    current_row[Symbol("Open Time")],
-                    invalidate_time,
-                    display_end_time,
+                    open_times[i-2],
+                    open_times[i],
+                    open_times[invalidate_idx],
+                    open_times[display_end_idx],
                     start_price,
                     end_price,
                     :bearish,
-                    i > 1 ? df_sorted[i-1, :Volume] : 0.0,
-                    previous_row[:Volume],
+                    i > 1 ? volumes[i-1] : 0.0,
+                    volumes[i-1],
                     bars_to_invalidate
                 ))
             end
 
         # Bearish FVG invalidation -> Bullish IFVG
-        elseif current_row[:High] < two_bars_ago[:Low]
-            start_price = two_bars_ago[:Low]
-            end_price = current_row[:High]
+        elseif highs[i] < lows[i-2]
+            start_price = lows[i-2]
+            end_price = highs[i]
             bars_to_invalidate = 0
             invalidated = false
-            invalidate_time = nothing
             invalidate_idx = 0
 
-            max_bars = min(i + 20, n)  # Wait max 20 bars for invalidation
+            max_bars = min(i + settings.max_wait_bars, n)
             for j in (i+1):max_bars
                 bars_to_invalidate += 1
-                if df_sorted[j, :Close] > start_price
+                if closes[j] > start_price
                     invalidated = true
-                    invalidate_time = df_sorted[j, Symbol("Open Time")]
                     invalidate_idx = j
                     break
                 end
             end
 
             if invalidated
-                # Display for 5 bars after formation
-                display_end_idx = min(invalidate_idx + 5, n)
-                display_end_time = df_sorted[display_end_idx, Symbol("Open Time")]
+                display_end_idx = min(invalidate_idx + settings.display_bars, n)
 
                 push!(ifvgs, Types.IFVG(
-                    two_bars_ago[Symbol("Open Time")],
-                    current_row[Symbol("Open Time")],
-                    invalidate_time,
-                    display_end_time,
+                    open_times[i-2],
+                    open_times[i],
+                    open_times[invalidate_idx],
+                    open_times[display_end_idx],
                     start_price,
                     end_price,
                     :bullish,
-                    i > 1 ? df_sorted[i-1, :Volume] : 0.0,
-                    previous_row[:Volume],
+                    i > 1 ? volumes[i-1] : 0.0,
+                    volumes[i-1],
                     bars_to_invalidate
                 ))
             end
